@@ -15,6 +15,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Pastikan ffmpeg ada
+        run: which ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Unduh proyek + pasang paket
         run: |
           pip install -q gdown
@@ -38,11 +40,12 @@ jobs:
           name: chunk-${{ matrix.chunk }}
           path: tanah-kusir-cartoon-3d-pro/out/chunks/*.mp4
           if-no-files-found: error
-
   gabung:
     needs: render
     runs-on: ubuntu-latest
     steps:
+      - name: Pastikan ffmpeg ada
+        run: which ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - uses: actions/download-artifact@v4
         with:
           path: chunks
@@ -59,9 +62,10 @@ jobs:
           for f in $(ls chunks/chunk_*.mp4 | sort); do echo "file '$PWD/$f'" >> list.txt; done
           cat list.txt
           ffmpeg -y -f concat -safe 0 -i list.txt -c copy silent.mp4
-          ffmpeg -y -i silent.mp4 -i tanah-kusir-cartoon-3d-pro/public/audio/mix.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 256k -ar 48000 -shortest -movflags +faststart "Misteri Makam ke-51 di Tanah Kusir.mp4"
-          ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,avg_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "Misteri Makam ke-51 di Tanah Kusir.mp4"
+          ffmpeg -y -i silent.mp4 -i tanah-kusir-cartoon-3d-pro/public/audio/mix.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac final.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 final.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: tanah-kusir-final
-          path: "Misteri Makam ke-51 di Tanah Kusir.mp4"
+          path: final.mp4
+          if-no-files-found: error
