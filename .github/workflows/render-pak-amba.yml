@@ -1,0 +1,79 @@
+name: Render Pak Amba
+
+on:
+  workflow_dispatch:
+    inputs:
+      total_frame:
+        description: "Total frame (3649 untuk render penuh, 30 untuk uji)"
+        required: true
+        default: "3649"
+      frame_per_job:
+        description: "Frame per job (244 penuh, 2 untuk uji)"
+        required: true
+        default: "244"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    steps:
+      - name: Pasang Playwright + Chromium
+        run: |
+          pip install -q gdown playwright
+          playwright install --with-deps chromium
+          which ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Unduh proyek
+        env:
+          DRIVE_PROJECT_ZIP_ID: ${{ secrets.DRIVE_PROJECT_ZIP_ID }}
+        run: |
+          gdown "$DRIVE_PROJECT_ZIP_ID" -O proyek.zip
+          unzip -q proyek.zip
+          ls
+      - name: Render potongan ${{ matrix.chunk }}
+        run: |
+          START=$(( ${{ matrix.chunk }} * ${{ inputs.frame_per_job }} ))
+          END=$(( START + ${{ inputs.frame_per_job }} - 1 ))
+          LAST=$(( ${{ inputs.total_frame }} - 1 ))
+          if [ $END -gt $LAST ]; then END=$LAST; fi
+          NAME=$(printf "chunk_%04d.mp4" $START)
+          echo "Render frame $START-$END -> $NAME"
+          python3 render_chunk.py --project Pak-Amba --from $START --to $END --out $NAME
+          ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames -of default=noprint_wrappers=1 $NAME
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: chunk_*.mp4
+          if-no-files-found: error
+
+  gabung:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: chunks
+          pattern: chunk-*
+          merge-multiple: true
+      - name: Unduh audio proyek
+        env:
+          DRIVE_PROJECT_ZIP_ID: ${{ secrets.DRIVE_PROJECT_ZIP_ID }}
+        run: |
+          pip install -q gdown
+          gdown "$DRIVE_PROJECT_ZIP_ID" -O proyek.zip
+          unzip -q proyek.zip audio.aac
+      - name: Gabung potongan + mux audio
+        run: |
+          ls chunks/
+          for f in $(ls chunks/chunk_*.mp4 | sort); do echo "file '$PWD/$f'" >> list.txt; done
+          cat list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -c copy silent.mp4
+          ffmpeg -y -i silent.mp4 -i audio.aac -map 0:v:0 -map 1:a:0 -c:v copy -c:a copy -shortest -movflags +faststart "Pak-Amba-1080p.mp4"
+          ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,avg_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "Pak-Amba-1080p.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pak-amba-final
+          path: "Pak-Amba-1080p.mp4"
